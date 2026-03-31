@@ -1,0 +1,90 @@
+{
+  "projectType": "infrastructure",
+  "projectName": "ExaViz CM5",
+  "projectDescription": "A comprehensive infrastructure toolkit for running Arch Linux on the Raspberry Pi CM5 with the Exaviz Cruiser carrier board, integrating Axelera Metis AI acceleration, Frigate NVR, and Home Assistant via Podman quadlets.",
+  "theme": "aspen",
+  "primaryColor": "#8dee7f",
+  "lightColor": "#709d6e",
+  "darkColor": "#5c6464",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Setup & Deployment",
+            "pages": [
+              "setup/image-build",
+              "setup/flashing",
+              "setup/boot-config",
+              "setup/arch-packages"
+            ]
+          },
+          {
+            "group": "Hardware Integration",
+            "pages": [
+              "hardware/exaviz-cruiser",
+              "hardware/axelera-metis",
+              "hardware/pcie-nvme-sata",
+              "hardware/tpm-security"
+            ]
+          },
+          {
+            "group": "Services & Containers",
+            "pages": [
+              "services/frigate-nvr",
+              "services/home-assistant",
+              "services/podman-quadlets",
+              "services/samba-nas"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "operations/btrfs-snapshots",
+              "operations/dracut-initramfs",
+              "operations/early-ssh",
+              "operations/troubleshooting"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Automated Arch Linux aarch64 image creation for RPi5/CM5 via QEMU cross-compilation",
+    "Btrfs multi-subvolume layout with Snapper snapshots (@, @boot, @swap, @home, @snapshots, @var_log)",
+    "Axelera Metis M.2 AI accelerator integration with DKMS kernel modules and udev rules",
+    "Frigate NVR with Axelera hardware-accelerated object detection",
+    "Home Assistant and Mosquitto MQTT deployed as Podman quadlet systemd containers",
+    "Dracut initramfs with early Dropbear SSH for headless rescue and pre-mount access",
+    "UEFI boot chain via worproject rpi5-uefi firmware and GRUB arm64-efi",
+    "Samba NAS with Time Machine support and Gentoo binary host serving",
+    "Gentoo/Arch PKGBUILDs for Axelera Voyager SDK, Metis DKMS, and Exaviz DKMS",
+    "TPM integration via I2C/SPI with systemd and udev rules"
+  ],
+  "publicApiSurface": [
+    "scripts/cm5-setup.sh — full image build script (args: IMG, IMG_SIZE, SWAP_SIZE)",
+    "scripts/preflight.sh — hardware pre-flight check for Axelera PCIe and udev symlinks",
+    "scripts/metis-setup.sh — Axelera Metis M.2 post-boot bring-up",
+    "scripts/exaviz-recon.sh — Exaviz package reconnaissance from apt repo",
+    "scripts/dracut-hook.sh — dracut hook for overlay application",
+    "Dracut/module-setup.sh — dracut module installer for Axelera/RPi5 drivers and DTBOs",
+    "scripts/90exaviz_module-setup.sh — dracut module for TPM and Exaviz init",
+    "Arch-Linux/exaviz-dkms/PKGBUILD — exaviz-cruiser DKMS kernel module package",
+    "Arch-Linux/metis-dkms/PKGBUILD — Axelera Metis DKMS kernel module package",
+    "Arch-Linux/voyager-sdk/PKGBUILD — Axelera Voyager SDK package",
+    "Pods-quadlets/homeassistant.container — Podman quadlet for Home Assistant",
+    "frigate_config.yml — Frigate NVR configuration with Axelera Metis detector",
+    "Udev/exaviz.hardware.conf — D-Bus policy for org.exaviz.hardware",
+    "units/axelera.service — systemd service for Axelera runtime",
+    "units/ax_status.openrc.in — OpenRC status service for Axelera"
+  ]
+}

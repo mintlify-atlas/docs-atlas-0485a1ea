@@ -1,0 +1,194 @@
+---
+title: "Building the Arch Linux CM5 Image"
+description: "Use cm5-setup.sh to create a bootable Arch Linux aarch64 disk image for the Raspberry Pi CM5 with Btrfs subvolumes, UEFI boot, and Dropbear early SSH."
+---
+
+The `scripts/cm5-setup.sh` script creates a complete, bootable Arch Linux aarch64 disk image for the RPi5 / CM5 Exaviz carrier. It handles partitioning, formatting, bootstrapping, initramfs generation, UEFI firmware deployment, and GRUB installation in a single run.
+
+## Prerequisites
+
+The script must run as root on an x86_64 Linux host with QEMU user-space emulation installed.
+
+**Required tools:**
+
+| Tool | Package (Arch/Debian) |
+|------|-----------------------|
+| `parted` | parted |
+| `mkfs.fat` | dosfstools |
+| `mkfs.btrfs` | btrfs-progs |
+| `losetup` | util-linux |
+| `btrfs` | btrfs-progs |
+| `wget` | wget |
+| `unzip` | unzip |
+| `arch-chroot` | arch-install-scripts |
+| `pacstrap` | arch-install-scripts |
+| `qemu-aarch64-static` | qemu-user-static |
+
+```bash
+# Arch Linux host
+sudo pacman -S parted dosfstools btrfs-progs util-linux wget unzip arch-install-scripts qemu-user-static
+
+# Debian/Ubuntu host
+sudo apt install parted dosfstools btrfs-progs util-linux wget unzip arch-install-scripts qemu-user-static
+```
+
+<Note>
+You also need an aarch64 pacman configuration at `/etc/qemu-archstrap/pacman-aarch64.conf`. This is provided by the `qemu-archstrap` tool referenced in the repository root.
+</Note>
+
+## Script arguments
+
+<ParamField path="IMG" type="string">
+  Output image filename. Default: `rpi5-arch.img`
+</ParamField>
+
+<ParamField path="IMG_SIZE" type="string">
+  Total image size passed to `truncate`. Default: `16G`
+</ParamField>
+
+<ParamField path="SWAP_SIZE" type="string">
+  Size of the `swap.img` file created inside the `@swap` subvolume. Default: `4G`
+</ParamField>
+
+**Environment variable:**
+
+<ParamField path="DROPBEAR_AUTHKEYS" type="string">
+  Path to an SSH public key to inject as `/etc/dropbear/authorized_keys` for early SSH rescue. Defaults to `~/.ssh/id_ed25519.pub`.
+</ParamField>
+
+```bash
+# Basic usage — creates rpi5-arch.img (16 GB image, 4 GB swap)
+sudo bash scripts/cm5-setup.sh
+
+# Custom image name and sizes
+sudo bash scripts/cm5-setup.sh my-cm5.img 32G 8G
+
+# Inject a specific SSH public key for early SSH
+DROPBEAR_AUTHKEYS=/path/to/id_ed25519.pub sudo bash scripts/cm5-setup.sh
+```
+
+<Warning>
+Set `DROPBEAR_AUTHKEYS` before running. If the file is not found, an empty `authorized_keys` is written and early SSH rescue will not work.
+</Warning>
+
+## What the script does
+
+<Steps>
+  <Step title="Create and partition the image">
+    Creates a sparse image file with `truncate`, then uses `parted` to write a GPT partition table with two partitions:
+
+    | Partition | Type | Range | Label |
+    |-----------|------|-------|-------|
+    | p1 (ESP) | FAT32 | 1 MiB – 257 MiB | RPI5-EFI |
+    | p2 (ROOT) | Btrfs | 257 MiB – 100% | ARCH-ROOT |
+
+    The image is attached as a loop device with `losetup --find --partscan`.
+  </Step>
+  <Step title="Format filesystems">
+    Formats p1 as FAT32 (`mkfs.fat -F32 -n RPI5-EFI`) and p2 as Btrfs (`mkfs.btrfs -L ARCH-ROOT`).
+  </Step>
+  <Step title="Create Btrfs subvolumes">
+    Mounts the root partition and creates six subvolumes:
+
+    | Subvolume | Mount point | Notes |
+    |-----------|-------------|-------|
+    | `@` | `/` | Root filesystem |
+    | `@boot` | `/boot` | Kernel and initramfs |
+    | `@swap` | `/swap` | swap.img with `nodatacow` |
+    | `@snapshots` | `/.snapshots` | Snapper snapshots |
+    | `@var_log` | `/var/log` | Log isolation |
+    | `@home` | `/home` | User home directories |
+
+    All subvolumes are mounted with `compress=zstd,space_cache=v2,noatime`.
+  </Step>
+  <Step title="Create swap.img">
+    Creates `/swap/swap.img` (default 4 GB) with `nodatacow` disabled via `chattr +C` before creating the file. This is required for Btrfs swap support.
+  </Step>
+  <Step title="Bootstrap with pacstrap">
+    Bootstraps an aarch64 Arch Linux environment using QEMU transparent emulation:
+
+    ```bash
+    pacstrap -C /etc/qemu-archstrap/pacman-aarch64.conf -K /mnt/rpi5-root \
+        base base-devel \
+        linux-rpi linux-rpi-headers linux-firmware \
+        btrfs-progs \
+        grub efibootmgr \
+        dracut \
+        dropbear \
+        networkmanager \
+        openssh \
+        sudo \
+        rpi-eeprom \
+        snapper \
+        vim \
+        curl wget git
+    ```
+  </Step>
+  <Step title="Write fstab, hostname, locale, timezone">
+    Writes `/etc/fstab` with UUID-based mounts for all subvolumes and the ESP. Sets hostname to `archlinux-cm5`, locale to `en_US.UTF-8`, timezone to UTC.
+  </Step>
+  <Step title="Configure dracut">
+    Writes `/etc/dracut.conf.d/rpi5.conf` enabling the `btrfs`, `dropbear`, and `network` modules. See [Dracut Initramfs](/operations/dracut-initramfs) for details.
+  </Step>
+  <Step title="Set up Dropbear SSH keys">
+    Generates RSA (4096-bit) and ECDSA host keys inside the chroot, then copies the `DROPBEAR_AUTHKEYS` public key to `/etc/dropbear/authorized_keys`.
+  </Step>
+  <Step title="Build initramfs">
+    Runs `dracut` twice — once with `--hostonly` for the primary image and once with `--no-hostonly` for the fallback image.
+  </Step>
+  <Step title="Deploy RPi5 UEFI firmware">
+    Downloads worproject/rpi5-uefi `v0.3` and copies `RPI_EFI.fd` and supporting files to the ESP. Writes `config.txt` to the ESP. See [Boot Configuration](/setup/boot-config).
+  </Step>
+  <Step title="Install GRUB arm64-efi">
+    ```bash
+    grub-install \
+        --target=arm64-efi \
+        --efi-directory=/boot/efi \
+        --bootloader-id=ARCH \
+        --removable \
+        --recheck
+    ```
+  </Step>
+  <Step title="Write grub.cfg">
+    Generates a GRUB menu with two entries: the primary Btrfs `@` boot and a fallback initrd entry, plus a UEFI firmware settings entry.
+  </Step>
+  <Step title="Configure Snapper">
+    Creates a Snapper configuration for the root subvolume with timeline snapshots. See [Btrfs Snapshots](/operations/btrfs-snapshots).
+  </Step>
+  <Step title="Enable services">
+    Enables `NetworkManager`, `sshd`, and `fstrim.timer` (for periodic TRIM on eMMC/NVMe).
+  </Step>
+</Steps>
+
+## Build output
+
+When the script completes successfully, it prints a summary:
+
+```text
+── CM5/RPi5 Image Ready ──────────────────────────────────────────
+  Image       : rpi5-arch.img  (16G)
+  Btrfs layout: @ @boot @swap @snapshots @var_log @home
+  Swap        : /swap/swap.img  (4G)
+  Boot chain  : RPi EEPROM → RPI_EFI.fd → grubaa64.efi → linux-rpi
+  Initramfs   : dracut + btrfs + dropbear
+  Early SSH   : ssh -p 222 root@<ip>  (set authorized_keys first)
+
+  Flash:
+    dd if=rpi5-arch.img of=/dev/sdX bs=4M status=progress conv=fsync
+    bmaptool copy rpi5-arch.img /dev/sdX   # faster if available
+```
+
+<Warning>
+Root password is **not set** by the script. After flashing, re-enter the chroot and run `passwd`.
+</Warning>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Flash the image" icon="hard-drive" href="/setup/flashing">
+    Write the built image to your CM5 eMMC or storage device.
+  </Card>
+  <Card title="Boot configuration" icon="gear" href="/setup/boot-config">
+    Understand the boot chain and config.txt options.
+  </Card>
+</CardGroup>

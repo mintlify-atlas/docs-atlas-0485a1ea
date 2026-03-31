@@ -1,0 +1,56 @@
+---
+title: "Introduction"
+description: "ExaViz CM5 — Arch Linux on the Raspberry Pi CM5 with Exaviz Cruiser carrier board, Axelera Metis AI acceleration, and a complete home automation stack."
+---
+
+# ExaViz CM5
+
+ExaViz CM5 is an infrastructure toolkit that transforms the Raspberry Pi Compute Module 5 paired with the Exaviz Cruiser carrier board into a capable edge compute platform. It provides everything you need to build, deploy, and operate a production-grade aarch64 system running Arch Linux — with AI hardware acceleration, NVR camera surveillance, home automation, and NAS capabilities all on a single board.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Build your first CM5 image and get to a running system in minutes.
+  </Card>
+  <Card title="Image Build" icon="hammer" href="/setup/image-build">
+    Deep dive into the automated image creation script and its options.
+  </Card>
+  <Card title="Axelera Metis AI" icon="microchip" href="/hardware/axelera-metis">
+    Set up the Metis M.2 AI accelerator for hardware-accelerated inference.
+  </Card>
+  <Card title="Frigate NVR" icon="video" href="/services/frigate-nvr">
+    Configure Frigate for AI-powered camera detection using the Metis chip.
+  </Card>
+  <Card title="Home Assistant" icon="house" href="/services/home-assistant">
+    Deploy Home Assistant as a Podman quadlet systemd container.
+  </Card>
+  <Card title="Operations" icon="wrench" href="/operations/btrfs-snapshots">
+    Manage Btrfs snapshots, initramfs builds, and early SSH access.
+  </Card>
+</CardGroup>
+
+## What's included
+
+The repository provides shell scripts, PKGBUILDs, Podman quadlet units, dracut modules, and udev rules that together implement:
+
+- **Automated image build** — `cm5-setup.sh` creates a bootable Arch Linux aarch64 disk image with GPT partitioning, Btrfs subvolumes, UEFI boot, and GRUB
+- **AI acceleration** — Axelera Metis M.2 AIPU with DKMS kernel modules, udev device nodes, and Frigate detector integration
+- **Container services** — Home Assistant, Frigate NVR, and Mosquitto MQTT deployed as Podman quadlets under systemd
+- **Btrfs storage** — Multi-subvolume layout (`@`, `@boot`, `@swap`, `@home`, `@snapshots`, `@var_log`) with Snapper timeline snapshots
+- **Secure boot chain** — RPi EEPROM → worproject rpi5-uefi → GRUB arm64-efi → linux-rpi kernel
+- **Early rescue SSH** — Dropbear in the dracut initramfs for pre-mount headless access
+- **NAS** — Samba shares with Apple Time Machine support and optional Gentoo binary package hosting
+
+## Hardware requirements
+
+| Component | Details |
+|-----------|---------|
+| SBC | Raspberry Pi CM5 (any RAM variant) |
+| Carrier | Exaviz Cruiser CM5 carrier board |
+| AI accelerator | Axelera Metis M.2 (optional but recommended) |
+| Storage | eMMC (built-in) + NVMe M.2 or SATA SSD |
+| Network | Ethernet (required for DHCP during firstboot) |
+| Host machine | x86_64 Linux with QEMU aarch64 user-space emulation |
+
+## License
+
+GPL-2.0. See [LICENSE](https://github.com/Lonewolf-Information-systems/CM5-Exaviz/blob/main/LICENSE) in the repository.

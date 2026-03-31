@@ -1,80 +1,184 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Build a bootable Arch Linux aarch64 image for the ExaViz CM5 carrier and get to a running system."
+keywords: ['CM5', 'ExaViz', 'quickstart', 'image build', 'btrfs', 'dracut', 'dropbear']
 ---
 
-## Get started in three steps
+This guide takes you from a bare host machine to a booted CM5 system. By the end you will have a signed Arch Linux image flashed to storage, GRUB configured, and a dracut initramfs with early SSH ready for headless bring-up.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Install the following tools on your **x86-64 Linux build host** before continuing. The script checks for each one at startup and exits immediately if any are missing.
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+| Tool | Package (Arch Linux) | Purpose |
+|---|---|---|
+| `parted` | `parted` | Partition the image file |
+| `mkfs.fat` | `dosfstools` | Format the ESP (FAT32) |
+| `mkfs.btrfs` | `btrfs-progs` | Format the root partition |
+| `losetup` | `util-linux` | Attach the image as a loop device |
+| `btrfs` | `btrfs-progs` | Create and manage btrfs subvolumes |
+| `wget` | `wget` | Download RPi5 UEFI firmware |
+| `unzip` | `unzip` | Extract the UEFI firmware archive |
+| `arch-chroot` | `arch-install-scripts` | Run commands inside the target root |
+| `pacstrap` | `arch-install-scripts` | Bootstrap the Arch base system |
+| `qemu-aarch64-static` | `qemu-user-static` | Emulate aarch64 binaries on x86-64 |
 
-### Step 2: Deploy your changes
+---
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+<Steps>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+<Step title="Clone the repo">
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+```bash
+git clone https://github.com/Lonewolf-Information-systems/CM5-Exaviz.git
+cd CM5-Exaviz
+```
 
-### Step 3: Go live
+</Step>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+<Step title="Build the image">
+
+The build script must run as root. The three positional arguments are the output filename, total image size, and swap file size. The defaults shown are suitable for most configurations.
+
+<Note>
+Set `DROPBEAR_AUTHKEYS` to the public key you want injected into the early-SSH initramfs **before** building. Without it the Dropbear daemon will start during boot but will refuse all connections.
+
+```bash
+export DROPBEAR_AUTHKEYS="$HOME/.ssh/id_ed25519.pub"
+```
+</Note>
+
+```bash
+sudo DROPBEAR_AUTHKEYS="$HOME/.ssh/id_ed25519.pub" \
+  bash scripts/cm5-setup.sh rpi5-arch.img 16G 4G
+```
+
+The script performs the following steps automatically:
+
+1. Creates a GPT image with a 256 MiB FAT32 ESP and a btrfs root partition.
+2. Creates btrfs subvolumes: `@`, `@boot`, `@swap`, `@snapshots`, `@var_log`, `@home`.
+3. Bootstraps Arch Linux aarch64 via `pacstrap` using QEMU user-mode emulation.
+4. Builds a dracut initramfs that includes btrfs, Dropbear, and network modules.
+5. Downloads and deploys the RPi5 UEFI firmware (`RPI_EFI.fd`).
+6. Installs GRUB for `arm64-efi` and writes `grub.cfg` with `console=ttyAMA0,115200`.
+
+<Warning>
+The root password is **not set** by the script. Before first boot, enter the chroot and set a password:
+
+```bash
+# Replace /dev/loop0p2 with the actual loop device shown in script output
+sudo mount -o compress=zstd,space_cache=v2,noatime,subvol=@ \
+  /dev/loop0p2 /mnt/rpi5-root
+sudo arch-chroot /mnt/rpi5-root passwd
+sudo umount -R /mnt/rpi5-root
+```
+</Warning>
+
+</Step>
+
+<Step title="Flash the image to storage">
+
+Insert your target storage device (eMMC via USB adapter, SD card, or NVMe in an enclosure) and identify the device node with `lsblk`. Replace `/dev/sdX` with the correct device.
+
+<CodeGroup>
+
+```bash dd
+sudo dd if=rpi5-arch.img of=/dev/sdX bs=4M status=progress conv=fsync
+```
+
+```bash bmaptool (faster)
+sudo bmaptool copy rpi5-arch.img /dev/sdX
+```
+
+</CodeGroup>
+
+<Tip>
+`bmaptool` reads only the blocks that were actually written to the image, making it significantly faster than `dd` for sparse images. Install it with `pacman -S bmap-tools` on Arch, or `apt install bmap-tools` on Debian/Ubuntu.
+</Tip>
+
+</Step>
+
+<Step title="First boot">
+
+Insert the storage into the CM5 on the ExaViz carrier and power on.
+
+**UART console**
+
+The kernel command line passes `console=ttyAMA0,115200`. Connect a USB-to-UART adapter to the debug header on the ExaViz carrier and open a terminal session:
+
+```bash
+screen /dev/ttyUSB0 115200
+```
+
+**Boot sequence**
+
+The full chain is: RPi EEPROM → `RPI_EFI.fd` (UEFI) → `grubaa64.efi` → `linux-rpi` kernel → dracut initramfs → btrfs `@` root.
+
+**Network**
+
+The kernel command line includes `ip=dhcp`, so dracut requests a DHCP lease on `eth0` before the root filesystem is mounted. Once the system is fully up, NetworkManager takes over.
+
+**Early SSH via Dropbear**
+
+During the initramfs stage, Dropbear listens on port **222**. This connection is available before the root filesystem is mounted, which is useful for rescue operations and pre-mount diagnostics:
+
+```bash
+ssh -p 222 root@<device-ip>
+```
+
+</Step>
+
+<Step title="Run the hardware preflight check">
+
+Once the system has booted and you can reach it over SSH (port 22) or the UART console, run the preflight script to verify that the CM5 hardware and ExaViz carrier peripherals are enumerated correctly:
+
+```bash
+sudo bash scripts/preflight.sh
+```
+
+The script checks three things:
+
+<CodeGroup>
+
+```text Memory and CMA
+--- 🧠 Memory & CMA Check ---
+# Reads MemTotal and CMA allocation from /proc/meminfo.
+# CMA (Contiguous Memory Allocator) is required by the Axelera AI chip.
+```
+
+```text PCIe link (Axelera)
+--- 🚀 PCIe Link Check (Axelera) ---
+# Probes vendor ID 1e81 via lspci.
+# Reports LnkCap and LnkSta — the Metis chip should negotiate PCIe Gen3.
+```
+
+```text Udev symlinks
+--- 🔗 Udev Symlink Check ---
+# Checks /dev/gps0, /dev/axelera0, and /dev/cruiser-iot.
+# ✅ means the symlink resolves; ❌ means the udev rule or device is missing.
+```
+
+</CodeGroup>
+
+If any device shows `❌ MISSING`, verify that the corresponding udev rules are installed and that the relevant device tree overlay is enabled in `/boot/efi/config.txt`.
+
+</Step>
+
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Image build reference" icon="hammer" href="/setup/image-build">
+    Full reference for `cm5-setup.sh` options, btrfs layout, and re-entering the chroot after build.
+  </Card>
+  <Card title="Early SSH and rescue" icon="terminal" href="/operations/early-ssh">
+    How to use the Dropbear initramfs shell for unlocking, diagnostics, and rescue.
+  </Card>
+  <Card title="Axelera Metis AI" icon="microchip" href="/hardware/axelera-metis">
+    Install the Metis M.2 DKMS modules and wire up Frigate for hardware-accelerated inference.
+  </Card>
+  <Card title="Btrfs snapshots" icon="database" href="/operations/btrfs-snapshots">
+    Configure Snapper, mirror subvolumes to SATA, and restore from snapshots.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
